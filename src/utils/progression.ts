@@ -39,6 +39,35 @@ export function getRankInfo(xp: number): RankInfo {
   };
 }
 
+/** XP à gagner pour monter d'un niveau (niveau 1 à 100 XP, niveau 2 à 200 XP…). Seuil à ajuster ici. */
+export const XP_PER_LEVEL = 100;
+
+export interface LevelInfo {
+  level: number;
+  /** XP déjà gagnés dans le niveau en cours */
+  xpInLevel: number;
+  /** XP qui manquent pour le niveau suivant */
+  xpToNext: number;
+  /** Progression 0..100 vers le niveau suivant */
+  pct: number;
+}
+
+/** Niveau atteint avec un total d'XP donné. */
+export function levelForXp(xp: number): number {
+  return Math.floor(Math.max(0, xp) / XP_PER_LEVEL);
+}
+
+export function getLevelInfo(xp: number): LevelInfo {
+  const level = levelForXp(xp);
+  const xpInLevel = Math.max(0, xp) - level * XP_PER_LEVEL;
+  return {
+    level,
+    xpInLevel,
+    xpToNext: XP_PER_LEVEL - xpInLevel,
+    pct: Math.floor((xpInLevel / XP_PER_LEVEL) * 100),
+  };
+}
+
 /** Clé de jour locale AAAA-MM-JJ (pas d'UTC : le « jour » suit l'heure du téléphone). */
 export function dayKey(date: Date = new Date()): string {
   const y = date.getFullYear();

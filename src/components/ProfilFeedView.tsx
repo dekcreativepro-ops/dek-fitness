@@ -6,7 +6,7 @@ import { CaretRight, Fire, HandsClapping, Lightning, PaintBrush } from './DekIco
 import type { FeedPost, FeedReaction, UserAvatarConfig, UserProfile } from '../types/dek';
 import { CARDIO_LABELS, TIER_COLORS } from '../utils/categorization';
 import { FITNESS_GOALS, MUSCLE_LABELS } from '../utils/programsAndNutrition';
-import { formatTimeAgo, getRankInfo } from '../utils/progression';
+import { XP_PER_LEVEL, formatTimeAgo, getLevelInfo, getRankInfo, levelForXp } from '../utils/progression';
 import { isSoundEnabled, setSoundEnabled, subscribeSound } from '../utils/soundFx';
 import { AvatarStudio } from './AvatarStudio';
 import { BottomSheet, Button, Card, ProgressBar, StatTiles } from './ui/kit';
@@ -104,6 +104,7 @@ export function ProfilFeedView({
   };
 
   const rankInfo = getRankInfo(user.xp);
+  const levelInfo = getLevelInfo(user.xp);
 
   return (
     <div className="space-y-5 pb-2">
@@ -140,22 +141,28 @@ export function ProfilFeedView({
           ]}
         />
 
-        <div className="mt-5 w-full text-left">
-          <div className="mb-2 flex items-center justify-between text-[13px] font-medium">
-            <span className="text-mute">
-              Saison 1 · <span className="text-fg">{rankInfo.rank}</span>
-            </span>
-            <span className="num text-lime">
-              {rankInfo.nextRank ? `${user.xp} / ${rankInfo.nextRankXp} XP` : `${user.xp} XP · Rang max`}
+        {/* Niveau : l'XP traduit en paliers simples */}
+        <div className="mt-5 w-full rounded-[20px] bg-tile p-4 text-left">
+          <div className="mb-3 flex items-end justify-between gap-3">
+            <div className="text-[26px] font-extrabold leading-8 text-fg">
+              Niveau <span className="num text-lime">{levelInfo.level}</span>
+            </div>
+            <span className="num pb-1 text-[13px] font-semibold text-mute">
+              <span className="text-fg">{levelInfo.xpInLevel}</span> / {XP_PER_LEVEL} XP
             </span>
           </div>
-          <ProgressBar value={rankInfo.pct} />
-          {rankInfo.nextRank && (
-            <div className="mt-2 text-[12px] font-medium text-mute">
-              Encore <span className="num text-fg">{rankInfo.nextRankXp - user.xp}</span> XP pour passer{' '}
-              {rankInfo.nextRank} · Série <span className="num text-fg">{user.streakDays}</span> j
-            </div>
-          )}
+          <ProgressBar value={levelInfo.pct} />
+          <div className="mt-2 text-[13px] font-medium text-mute">
+            Encore <span className="num text-fg">{levelInfo.xpToNext}</span> XP pour le niveau{' '}
+            <span className="num text-fg">{levelInfo.level + 1}</span>
+          </div>
+          <div className="mt-3 border-t border-rim pt-3 text-[12px] font-medium text-mute">
+            {XP_PER_LEVEL} XP = 1 niveau ·{' '}
+            {rankInfo.nextRank
+              ? `Rang ${rankInfo.nextRank} au niveau ${levelForXp(rankInfo.nextRankXp)}`
+              : 'Rang maximal atteint'}{' '}
+            · Série <span className="num text-fg">{user.streakDays}</span> j
+          </div>
         </div>
       </Card>
 
