@@ -3,6 +3,22 @@
 > **Pour une IA qui reprend le projet** (autre session ou autre compte Claude) : lis ce fichier, puis `AI_HANDOFF.md` (règles techniques du code) et `docs/ECONOMIE-DEK.md` (modèle de prix). Parle **français** avec l'utilisateur. Dernière mise à jour : **01/12/2026**. Branche de travail : **`design/refonte-studio`** (dépôt `dekcreativepro-ops/dek-fitness`). Rituel de début et de passation : voir [`CLAUDE.md`](../CLAUDE.md).
 
 ## 0. Dernière passation (30/11 et 01/12/2026)
+
+### Anti-triche (01/12, après le premier relais)
+**Fait**
+- **Défi House** : un duel ne démarre que quand la caméra est prête ; le bouton « +1 rep » et la touche Espace n'existent plus dans la version normale ; couper la caméra annule le duel. Après « Stop » en tournoi la caméra est libérée, et le même défi peut être relancé.
+- **Outdoor** : la distance vient du **GPS réel** (`src/utils/gpsTracker.ts` : précision 35 m maximum, vitesses plafonnées par discipline, trous de plus de 30 s non comptés). Plus de bouton Sprint ; bonus pris seulement quand la distance est atteinte ; zones calculées sur la trace réelle ; écran maintenu allumé ; changement d'onglet bloqué pendant une mission.
+- **Version de test déverrouillée** (`VITE_UNLOCKED=true`, `src/utils/fairPlay.ts`) : garde la simulation (sprint, bouton de répétition).
+- Réglages **choisis par l'IA, à valider** : Survie = allure minimale de 6 km/h (course), 3 (marche), 12 (vélo) entre checkpoints ; fantôme à 5 min 30 par km (course) ; bonus placé 60 m / 30 m / 150 m devant.
+
+**Vérifié** (navigateur, GPS et caméra factices) : immobile = 0 km, 60 m comptés, saut de 500 m refusé, onglet bloqué, GPS libéré après Stop ; caméra refusée = pas de duel ; duel et tournoi démarrent avec la caméra prête. Compilation et lint passent. `npm run pay-test` a échoué **une fois** sur six, juste après une compilation (cause non relevée, serveur non modifié).
+**Non vérifié** : **téléphone réel** (GPS, caméra, détection des mouvements), comptage réel des répétitions, Survie et bonus en course réelle.
+**Limites** : application à garder ouverte, écran allumé (pas de suivi en arrière-plan) ; une application de fausse position peut encore tromper le GPS ; le serveur fait toujours confiance à ce que l'app déclare ; la détection de pose peut être trompée ; Gym Buddy, séances guidées et conquête de territoire restent déclaratifs ; adversaires toujours simulés.
+
+### Nouvelle demande du fondateur (01/12)
+Régénérer en haute qualité les images déformées par l'agrandissement (yeux, formes) avec l'API d'images d'OpenAI, en gardant couleurs, textures et compositions (originaux dans `images-source/`). La clé se met par le fondateur dans `.env.local` (`OPENAI_API_KEY`), **jamais dans git**.
+
+### Avant l'anti-triche
 **Fait**
 - **Niveaux dans le Profil** : 100 XP = 1 niveau (`XP_PER_LEVEL` dans `src/utils/progression.ts`), niveau 0 sous 100 XP ; le prochain rang de saison est exprimé en niveau.
 - **Bouton « Prochaine étape »** (Profil) : délai 2 jours ou 1 semaine, disciplines au choix avec une heure chacune, « Let's go », quotas et suivi. Fichiers : `src/utils/nextStep.ts`, `src/components/NextStepSheet.tsx`. Disciplines suivies : Outdoor, séances guidées, Défi House, Gym Buddy (pas Terrains & Santé, Raids, Nutrition). Quotas (2 jours : 1 chacune ; 1 semaine : 3 / 3 / 2 / 2 ; au moins 2 si une seule discipline) et heures par défaut : **choisis par l'IA, à valider**. Les heures sont affichées, **aucun rappel n'est envoyé**.
@@ -11,7 +27,7 @@
 **Vérifié** : `npm run build`, `npm run lint`, `npm run pay-test` ; aperçu navigateur des niveaux et de « Prochaine étape », avec une séance Gym Buddy comptée de bout en bout.
 **Non vérifié** : suivi d'une vraie activité Outdoor, Défi House ou séance guidée dans « Prochaine étape » ; téléphone ; APK **non recompilés** (ceux du 28/11 n'ont ni les niveaux ni « Prochaine étape ») ; tous les écrans n'ont pas été revus à l'œil.
 
-**Prochaine étape proposée par l'IA (pas encore validée par le fondateur)** : empêcher de gagner des XP sans effort (§3 quater, points 1 à 3) avant d'ajouter des fonctions.
+**Prochaine étape** : tester l'anti-triche sur un téléphone, puis les images (demande ci-dessus).
 
 **Décisions à prendre** : seuil des niveaux (une activité rapporte souvent plus de 100 XP, donc plusieurs niveaux d'un coup ; l'IA conseille 500 XP = 1 niveau) ; quotas et heures de « Prochaine étape ».
 
@@ -69,7 +85,7 @@ Le fondateur a confirmé que le **rendu Street / week-end** convient. Demandes c
 
 **Ordre conseillé** (après la bêta de paiement) : images nettes → niveaux dans le Profil (simple) → « Prochaine étape » → réorganisation Réseau → scan d'événements (demande un serveur d'événements) → défis en attente → groupes de rue.
 
-## 3 quater. Problèmes relevés à la revue du 01/12/2026 (non corrigés, constatés dans le code)
+## 3 quater. Problèmes relevés à la revue du 01/12/2026 (points 1 à 3 corrigés depuis, voir §0 ; les autres restent ouverts)
 1. **Outdoor** : la progression est **simulée** (`MissionsView.tsx`, avance automatique, pas de suivi GPS) ; une mission se termine en une douzaine de secondes sans bouger.
 2. **Survie Checkpoint** : avec `CP_WINDOW_SEC = 11` et l'avance automatique, d'après le calcul on ne peut pas être éliminé.
 3. **Défi House** : le bouton « +1 rep » (et la touche Espace) compte des répétitions sans caméra. Les points 1 à 3 donnent des XP, alimentent la remise côté serveur (`claimXp`), les niveaux et « Prochaine étape ». Piste : bouton réservé à la version de test, vrai GPS pour l'Outdoor.

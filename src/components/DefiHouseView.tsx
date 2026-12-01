@@ -28,6 +28,7 @@ import { useCoachLive } from './coach/coachHooks';
 import { addBonus, ledgerTotal, type BonusId, type BonusLedger } from '../utils/bonusSet';
 import { BonusSummary } from './ui/GameKit';
 import { loadChallenges, winChallenge, type HouseChallenge } from '../utils/houseTournament';
+import { SIMULATION } from '../utils/fairPlay';
 
 interface DefiHouseViewProps {
   userCategory: MissionDifficulty;
@@ -179,6 +180,10 @@ export function DefiHouseView({
 
   const [cameraActive, setCameraActive] = useState(false);
   const [aiStatus, setAiStatus] = useState('Caméra prête');
+  // Hors version de test, un duel ne démarre que lorsque la caméra compte vraiment les répétitions.
+  const [aiReady, setAiReady] = useState(false);
+  const [awaitingCamera, setAwaitingCamera] = useState(false);
+  const [cameraRequest, setCameraRequest] = useState(0);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -644,7 +649,7 @@ export function DefiHouseView({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && matchStateRef.current === 'fighting') {
+      if (SIMULATION && e.code === 'Space' && matchStateRef.current === 'fighting') {
         e.preventDefault();
         registerMyRep();
       }
@@ -678,7 +683,7 @@ export function DefiHouseView({
 
   const startCameraAI = async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
-      setAiStatus('Caméra non supportée • Mode tactile');
+      setAiStatus('Caméra non supportée sur cet appareil');
       return;
     }
     const session = ++cameraSessionRef.current;
@@ -709,6 +714,7 @@ export function DefiHouseView({
         landmarkerRef.current = landmarker;
       }
       setAiStatus('IA Active');
+      setAiReady(true);
 
       let lastVideoTime = -1;
       const detectLoop = () => {
@@ -827,8 +833,9 @@ export function DefiHouseView({
       stopStream(stream);
       if (videoRef.current) videoRef.current.srcObject = null;
       setCameraActive(false);
+      setAiReady(false);
       const denied = err instanceof DOMException && err.name === 'NotAllowedError';
-      setAiStatus(denied ? 'Caméra refusée • Mode tactile' : 'IA indisponible • Mode tactile');
+      setAiStatus(denied ? 'Caméra refusée : autorise-la' : 'IA indisponible : vérifie internet');
     }
   };
 
@@ -841,7 +848,10 @@ export function DefiHouseView({
       videoRef.current.srcObject = null;
     }
     setCameraActive(false);
+    setAiReady(false);
     setAiStatus('Caméra coupée');
+    // Sans caméra, plus rien ne peut être compté : le duel en cours est annulé.
+    if (!SIMULATION && matchStateRef.current === 'fighting') setMatchState('idle');
   };
 
   useEffect(() => {
@@ -861,6 +871,15 @@ export function DefiHouseView({
   }, []);
 
   const startDuel = () => {
+    if (!SIMULATION && !aiReady) {
+      // On prépare d'abord la caméra ; le joueur lance ensuite quand il est bien cadré.
+      setShowDemo(false);
+      setMatchState('idle');
+      setAwaitingCamera(true);
+      setCameraRequest((n) => n + 1);
+      return;
+    }
+    setAwaitingCamera(false);
     playGo();
     setShowDemo(false);
     setEndReason('');
@@ -889,9 +908,19 @@ export function DefiHouseView({
     setMatchState('fighting');
   };
 
+  // La scène (et donc la vidéo) doit être affichée avant d'ouvrir la caméra.
+  const startCameraRef = useRef(startCameraAI);
+  useEffect(() => {
+    startCameraRef.current = startCameraAI;
+  });
+  useEffect(() => {
+    if (cameraRequest > 0) void startCameraRef.current();
+  }, [cameraRequest]);
+
   const launchChallenge = (c: HouseChallenge) => {
     launchRef.current = true;
-    setActiveChallenge(c);
+    // Copie : relancer le même défi après « Stop » doit provoquer un nouveau rendu.
+    setActiveChallenge({ ...c });
     setExercise(c.exercise);
     setGameMode('tournoi');
   };
@@ -908,6 +937,9 @@ export function DefiHouseView({
       openPaywall('defi_tournoi');
       return;
     }
+    // La scène caméra peut disparaître : on libère la caméra.
+    stopCameraAI();
+    setAwaitingCamera(false);
     setView(v);
     setActiveChallenge(null);
     setMatchState('idle');
@@ -1043,7 +1075,7 @@ export function DefiHouseView({
         </>
       )}
 
-      {view === 'tournoi' && matchState === 'idle' && (
+      {view === 'tournoi' && matchState === 'idle' && !awaitingCamera && (
         <HouseTournamentBoard
           challenges={challenges}
           labelOf={(c) => `${EXERCISES.find((e) => e.id === c.exercise)?.label ?? c.exercise} · 60 s`}
@@ -1051,7 +1083,7 @@ export function DefiHouseView({
         />
       )}
 
-      {!(view === 'tournoi' && matchState === 'idle') && (
+      {!(view === 'tournoi' && matchState === 'idle' && !awaitingCamera) && (
         <>
           {fighting && <CoachBubble coach={coach} line={coachLine} />}
       {/* Scène caméra : grande carte média */}
@@ -1267,10 +1299,22 @@ export function DefiHouseView({
 
       {/* Actions au pouce */}
       {matchState === 'idle' ? (
-        view === 'duel' ? (
-          <Button fullWidth onClick={startDuel}>
-            Lancer • {activeMode.label}
-          </Button>
+        view === 'duel' || awaitingCamera ? (
+          <div className="space-y-2">
+            <Button fullWidth onClick={startDuel}>
+              {SIMULATION || aiReady ? `Lancer • ${activeMode.label}` : 'Activer la caméra pour jouer'}
+            </Button>
+            {!SIMULATION && !aiReady && (
+              <p className="text-center text-[12px] font-medium text-mute">
+                Seules les répétitions vues par la caméra comptent.
+              </p>
+            )}
+            {view === 'tournoi' && (
+              <Button variant="secondary" fullWidth onClick={() => switchView('tournoi')}>
+                Retour au tournoi
+              </Button>
+            )}
+          </div>
         ) : null
       ) : fighting ? (
         <div className="space-y-2">
@@ -1289,10 +1333,23 @@ export function DefiHouseView({
             />
           )}
         <div className="flex gap-3">
-          <Button className="flex-1" onClick={registerMyRep}>
-            {exercise === 'gainage' ? '+2s gainage' : `+1 rep (${activeEx.label})`}
-          </Button>
-          <Button variant="secondary" onClick={() => setMatchState('idle')}>
+          {SIMULATION ? (
+            <Button className="flex-1" onClick={registerMyRep}>
+              {exercise === 'gainage' ? '+2s gainage' : `+1 rep (${activeEx.label})`}
+            </Button>
+          ) : (
+            <p className="flex-1 self-center text-[12px] font-medium leading-4 text-mute">
+              La caméra compte pour toi : garde tout ton corps visible.
+            </p>
+          )}
+          <Button
+            variant="secondary"
+            onClick={() => {
+              // En tournoi, la scène caméra disparaît avec le duel : on libère aussi la caméra.
+              if (view === 'tournoi') stopCameraAI();
+              setMatchState('idle');
+            }}
+          >
             Stop
           </Button>
         </div>

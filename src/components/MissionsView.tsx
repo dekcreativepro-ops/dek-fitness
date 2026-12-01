@@ -65,6 +65,9 @@ import { generateLoopRoute, type GeneratedRoute } from '../utils/routeGenerator'
 import { playGo, playHit, playTick, playVictory } from '../utils/soundFx';
 import { CheckDraw } from './ui/AnimatedIcons';
 import { BottomSheet, Button, Card, ChipTabs, IconButton, ListRow, ProgressBar, StatTiles, Tile } from './ui/kit';
+import { useWakeLock } from './ui/hooks';
+import { SIMULATION } from '../utils/fairPlay';
+import { GPS_START, MAX_SPEED_KMH, MIN_SPEED_KMH, addFix, type GpsStatus } from '../utils/gpsTracker';
 
 interface MissionsViewProps {
   /** Ville du profil : la carte s'ouvre dessus si elle fait partie de la liste */
@@ -81,6 +84,8 @@ interface MissionsViewProps {
   ) => void;
   onMissionFail: (reason?: string) => void;
   onTerritoryCapture: (zoneName: string) => void;
+  /** true tant qu'une mission est engagée : l'app empêche alors de changer d'onglet */
+  onRunningChange?: (running: boolean) => void;
 }
 
 const PRESET_CITIES = CAMEROON_CITIES;
@@ -152,8 +157,24 @@ interface Bonus {
   ratio: number; // position le long du tracé (0 à 1)
 }
 
-/** Fenêtre de temps (s) pour atteindre chaque checkpoint en mode Survie. */
+/** Fenêtre (s) entre deux checkpoints en course simulée (version de test). En vrai, elle dépend de la distance. */
 const CP_WINDOW_SEC = 11;
+/** Allure du fantôme à battre (min/km en course). */
+const GHOST_PACE_MIN_KM = 5.5;
+/** Distance entre toi et un nouveau bonus en course réelle (km), à couvrir avant la fin de son chrono. */
+const BONUS_AHEAD_KM: Record<OutdoorDiscipline, number> = { course: 0.06, marche: 0.03, velo: 0.15 };
+
+const GPS_LABELS: Record<GpsStatus | 'lost' | 'search', string> = {
+  ok: 'GPS actif',
+  still: 'En attente de mouvement',
+  weak: 'Signal GPS faible',
+  too_fast: 'Trop rapide : non compté',
+  gap: 'Reprise du GPS',
+  lost: 'GPS perdu : vérifie la position',
+  search: 'Recherche du GPS…',
+};
+
+const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
@@ -188,6 +209,7 @@ export function MissionsView({
   onMissionComplete,
   onMissionFail,
   onTerritoryCapture,
+  onRunningChange,
 }: MissionsViewProps) {
   const [discipline, setDiscipline] = useState<OutdoorDiscipline>('course');
   const [gameMode, setGameMode] = useState<OutdoorGameMode>('mission_5am');
@@ -227,6 +249,14 @@ export function MissionsView({
   const [checkpointIdx, setCheckpointIdx] = useState(1); // 1..4
   const [cpTimer, setCpTimer] = useState(CP_WINDOW_SEC);
   const [mapNotice, setMapNotice] = useState<string | null>(null);
+  // Course réelle : état du GPS, position et trace parcourue
+  const [gpsStatus, setGpsStatus] = useState<GpsStatus | 'lost' | 'search'>('search');
+  const [gpsPos, setGpsPos] = useState<[number, number] | null>(null);
+  const gpsRef = useRef(GPS_START);
+  const trackRef = useRef<[number, number][]>([]);
+  const startedAtRef = useRef(0);
+  const cpDeadlineRef = useRef(0);
+  const locatingRef = useRef(false);
   // Zones courues (NO RUN / médailles), repères du tracé et recherche de lieu
   const [zoneRecords, setZoneRecords] = useState<ZoneRecords>(() => loadZoneRecords());
   const [mapReady, setMapReady] = useState(false);
@@ -290,7 +320,6 @@ export function MissionsView({
   const is3DRef = useRef(is3D);
   const myProgressRef = useRef(myProgressKm);
   const cpIdxRef = useRef(checkpointIdx);
-  const cpTimerRef = useRef(CP_WINDOW_SEC);
   const runnersRef = useRef(runners);
   // Verrou : une mission ne peut se terminer (succès OU échec) qu'une seule fois.
   // Avant, la fin pouvait être déclenchée 2× (sprint + timer, ou StrictMode) → XP doublée.
@@ -340,6 +369,18 @@ export function MissionsView({
       : discipline === 'velo'
         ? tierObj.distanceKm * 3
         : tierObj.distanceKm;
+
+  const cpWindowSec = SIMULATION
+    ? CP_WINDOW_SEC
+    : Math.ceil((effectiveDistanceKm / 4 / MIN_SPEED_KMH[discipline]) * 3600);
+
+  // L'écran reste allumé pendant la course : écran éteint, le GPS s'interrompt.
+  useWakeLock(phase === 'running');
+  const inMission = phase === 'relay_wait' || phase === 'countdown' || phase === 'gate' || phase === 'running';
+  useEffect(() => {
+    onRunningChange?.(inMission);
+    return () => onRunningChange?.(false);
+  }, [inMission, onRunningChange]);
 
   const selectedZone = territories.find((z) => z.id === selectedZoneId) ?? territories[0];
 
@@ -610,9 +651,16 @@ export function MissionsView({
       lngLatCoords.length - 2,
       Math.floor(ratio * (lngLatCoords.length - 1)),
     );
-    const curPt = lngLatCoords[idx];
+    // En course réelle, la flèche suit la position du téléphone, pas le tracé proposé.
+    const live = !SIMULATION && phase === 'running' ? gpsPos : null;
+    const prevFix = trackRef.current[trackRef.current.length - 2];
+    const curPt: [number, number] = live ? [live[1], live[0]] : lngLatCoords[idx];
     const nextPt = lngLatCoords[Math.min(lngLatCoords.length - 1, idx + 1)];
-    const bearing = computeBearing(curPt, nextPt);
+    const bearing = !live
+      ? computeBearing(curPt, nextPt)
+      : prevFix
+        ? computeBearing([prevFix[1], prevFix[0]], curPt)
+        : mapRef.current.getBearing();
 
     arrowMarkerRef.current.setLngLat(curPt).setRotation(bearing);
 
@@ -634,7 +682,7 @@ export function MissionsView({
         duration: 550,
       });
     }
-  }, [myProgressKm, ghostProgressKm, route, effectiveDistanceKm, phase, is3D, gameMode]);
+  }, [myProgressKm, ghostProgressKm, route, effectiveDistanceKm, phase, is3D, gameMode, gpsPos]);
 
   useEffect(() => {
     zoneRecordsRef.current = zoneRecords;
@@ -696,7 +744,7 @@ export function MissionsView({
 
   /** Mémorise les zones traversées par le tracé avec le score de la course. */
   const recordZonesRun = (score: number) => {
-    const ids = zonesOfRoute(routeRef.current?.coordinates ?? [coords]);
+    const ids = zonesOfRoute(SIMULATION ? (routeRef.current?.coordinates ?? [coords]) : trackRef.current);
     const fresh = ids.filter((id) => !zoneRecordsRef.current[id]).length;
     setZoneRecords((prev) => recordRun(prev, ids, score, dayKey()));
     flashNotice(fresh > 0 ? `${fresh} nouvelle${fresh > 1 ? 's' : ''} zone${fresh > 1 ? 's' : ''} courue${fresh > 1 ? 's' : ''} · médaille ${score} pts` : `Score de zone : ${score} pts`);
@@ -803,6 +851,10 @@ export function MissionsView({
   const collectBonus = (id: number) => {
     const b = bonusesRef.current.find((x) => x.id === id);
     if (!b || finishedRef.current) return;
+    if (!SIMULATION && myProgressRef.current / Math.max(0.1, effectiveDistanceKm) < b.ratio) {
+      flashNotice('Cours jusqu’au bonus pour le prendre');
+      return;
+    }
     const left = Math.max(0, Math.ceil((b.expiresAt - Date.now()) / 1000));
     const gain = BONUS_KINDS[b.kind].base + left; // le chrono restant s'ajoute à l'XP
     bonusesRef.current = bonusesRef.current.filter((x) => x.id !== id);
@@ -840,8 +892,10 @@ export function MissionsView({
       bonusesRef.current = alive;
       const r = routeRef.current;
       const ratio = myProgressRef.current / Math.max(0.1, effectiveDistanceKm);
-      if (alive.length === 0 && r && r.coordinates.length > 4 && bonusSpawnedRef.current < 4 && ratio < 0.85 && now - lastBonusEndRef.current > 1200) {
-        const target = Math.min(0.95, ratio + 0.06 + Math.random() * 0.14);
+      if (alive.length === 0 && r && r.coordinates.length > 4 && (SIMULATION || ratio > 0) && bonusSpawnedRef.current < 4 && ratio < 0.85 && now - lastBonusEndRef.current > 1200) {
+        const target = SIMULATION
+          ? Math.min(0.95, ratio + 0.06 + Math.random() * 0.14)
+          : Math.min(0.95, ratio + BONUS_AHEAD_KM[discipline] / Math.max(0.1, effectiveDistanceKm));
         const pt = r.coordinates[Math.min(r.coordinates.length - 1, Math.floor(target * (r.coordinates.length - 1)))];
         const roll = Math.random();
         const kind: BonusKind = roll < 0.18 ? 'star' : roll < 0.5 ? 'turbo' : 'xp';
@@ -849,6 +903,10 @@ export function MissionsView({
         bonusSpawnedRef.current += 1;
         alive.push({ id: bonusSeqRef.current, kind, lat: pt[0], lng: pt[1], expiresAt: now + BONUS_LIMIT_SEC * 1000, ratio: target });
         bonusesRef.current = alive;
+      }
+      // En course réelle, le bonus est pris quand la distance est vraiment atteinte
+      if (!SIMULATION) {
+        for (const b of [...bonusesRef.current]) if (ratio >= b.ratio) collectBonusRef.current(b.id);
       }
       // Approche d'un bonus (moins de 250 m ou 8 % du tracé) : vibration + lueur, une seule fois par bonus
       if (r) {
@@ -864,7 +922,7 @@ export function MissionsView({
       setNowMs(now);
     }, 300);
     return () => clearInterval(timer);
-  }, [phase, mapOpts.bonus, effectiveDistanceKm]);
+  }, [phase, mapOpts.bonus, effectiveDistanceKm, discipline]);
 
   // Pastilles de bonus sur la carte (cliquables) synchronisées avec la liste
   useEffect(() => {
@@ -910,7 +968,7 @@ export function MissionsView({
     finishedRef.current = true;
     playVictory();
     say('complete', 'hype', mapOptsRef.current.voice);
-    const perf = savePerf(`outdoor:${selectedTier}:${discipline}:${gameMode}`, elapsedSec, 'lower');
+    const perf = savePerf(`outdoor:${selectedTier}:${discipline}:${gameMode}${SIMULATION ? '' : ':gps'}`, elapsedSec, 'lower');
     window.setTimeout(() => coachSay(perf.previous && perf.isRecord ? 'record' : perf.previous && perf.improved ? 'better' : 'finish'), 1800);
     setPhase('completed');
     const modeLabel = OUTDOOR_MODES.find((m) => m.id === gameMode)?.label ?? 'Mission 05h';
@@ -973,13 +1031,13 @@ export function MissionsView({
     if (finishedRef.current) return;
     const next = Math.min(
       effectiveDistanceKm,
-      Number((myProgressRef.current + deltaKm).toFixed(2)),
+      Number((myProgressRef.current + deltaKm).toFixed(4)),
     );
     myProgressRef.current = next;
     setMyProgressKm(next);
 
     // Coach : encouragements à 25 / 50 / 75 % et comparaison avec la dernière course
-    const perfKey = `outdoor:${selectedTier}:${discipline}:${gameMode}`;
+    const perfKey = `outdoor:${selectedTier}:${discipline}:${gameMode}${SIMULATION ? '' : ':gps'}`;
     for (const m of [0.25, 0.5, 0.75]) {
       if (!coachMilestonesRef.current.has(m) && next / effectiveDistanceKm >= m) {
         coachMilestonesRef.current.add(m);
@@ -1002,9 +1060,9 @@ export function MissionsView({
       if (cp !== cpIdxRef.current) {
         playHit();
         cpIdxRef.current = cp;
-        cpTimerRef.current = CP_WINDOW_SEC;
+        cpDeadlineRef.current = Date.now() + cpWindowSec * 1000;
         setCheckpointIdx(cp);
-        setCpTimer(CP_WINDOW_SEC);
+        setCpTimer(cpWindowSec);
       }
     }
 
@@ -1066,44 +1124,59 @@ export function MissionsView({
     }
 
     if (phase === 'running') {
-      const interval = setInterval(() => {
-        setElapsedSec((s) => s + 1);
-
-        const baseStep =
-          (effectiveDistanceKm / 18) * (gameMode === 'survie_checkpoint' ? 0.85 : 1);
-        actionsRef.current.advanceMyProgress(baseStep);
-
-        // Avancée du Fantôme
-        if (gameMode === 'fantome') {
-          setGhostProgressKm((g) =>
-            Math.min(effectiveDistanceKm, Number((g + effectiveDistanceKm / 17.5).toFixed(2))),
-          );
-        }
-
-        // Avancée des autres coureurs
-        setRunners((prev) =>
-          prev.map((r) => {
-            const step = (effectiveDistanceKm / 19) * (5 / r.paceMinKm);
-            const nextDist = Math.min(
-              effectiveDistanceKm,
-              Number((r.progressKm + step).toFixed(2)),
+      const interval = setInterval(
+        () => {
+          if (!SIMULATION) {
+            // Temps réel : les adversaires (simulés) avancent à leur allure, toi seulement avec le GPS
+            const sec = Math.floor((Date.now() - startedAtRef.current) / 1000);
+            setElapsedSec(sec);
+            const mult = DISCIPLINES.find((d) => d.id === discipline)?.speedMult ?? 1;
+            const kmAt = (paceMinKm: number) =>
+              Math.min(effectiveDistanceKm, Number(((sec / (paceMinKm * 60)) * mult).toFixed(2)));
+            if (gameMode === 'fantome') setGhostProgressKm(kmAt(GHOST_PACE_MIN_KM));
+            setRunners((prev) =>
+              prev.map((r) => {
+                const km = kmAt(r.paceMinKm);
+                return { ...r, progressKm: km, status: km >= effectiveDistanceKm ? 'termine' : 'en_course' };
+              }),
             );
-            return {
-              ...r,
-              progressKm: nextDist,
-              status: nextDist >= effectiveDistanceKm ? 'termine' : 'en_course',
-            };
-          }),
-        );
-      }, 650);
+            return;
+          }
+
+          setElapsedSec((s) => s + 1);
+          const baseStep = (effectiveDistanceKm / 18) * (gameMode === 'survie_checkpoint' ? 0.85 : 1);
+          actionsRef.current.advanceMyProgress(baseStep);
+
+          // Avancée du Fantôme
+          if (gameMode === 'fantome') {
+            setGhostProgressKm((g) =>
+              Math.min(effectiveDistanceKm, Number((g + effectiveDistanceKm / 17.5).toFixed(2))),
+            );
+          }
+
+          // Avancée des autres coureurs
+          setRunners((prev) =>
+            prev.map((r) => {
+              const step = (effectiveDistanceKm / 19) * (5 / r.paceMinKm);
+              const nextDist = Math.min(effectiveDistanceKm, Number((r.progressKm + step).toFixed(2)));
+              return {
+                ...r,
+                progressKm: nextDist,
+                status: nextDist >= effectiveDistanceKm ? 'termine' : 'en_course',
+              };
+            }),
+          );
+        },
+        SIMULATION ? 650 : 1000,
+      );
 
       // Timer de Checkpoint strict en mode Survie
       let cpInterval: ReturnType<typeof setInterval> | null = null;
       if (gameMode === 'survie_checkpoint') {
         cpInterval = setInterval(() => {
           if (finishedRef.current) return;
-          cpTimerRef.current -= 1;
-          if (cpTimerRef.current <= 0) {
+          let left = Math.ceil((cpDeadlineRef.current - Date.now()) / 1000);
+          if (left <= 0) {
             const targetDist = (cpIdxRef.current / 4) * effectiveDistanceKm;
             if (myProgressRef.current < targetDist) {
               setCpTimer(0);
@@ -1112,9 +1185,10 @@ export function MissionsView({
               );
               return;
             }
-            cpTimerRef.current = CP_WINDOW_SEC;
+            cpDeadlineRef.current = Date.now() + cpWindowSec * 1000;
+            left = cpWindowSec;
           }
-          setCpTimer(cpTimerRef.current);
+          setCpTimer(left);
         }, 1000);
       }
 
@@ -1123,7 +1197,27 @@ export function MissionsView({
         if (cpInterval) clearInterval(cpInterval);
       };
     }
-  }, [phase, countdown, gateTimer, effectiveDistanceKm, gameMode, selectedSlot]);
+  }, [phase, countdown, gateTimer, effectiveDistanceKm, gameMode, selectedSlot, discipline, cpWindowSec]);
+
+  // Course réelle : seule la distance mesurée par le GPS fait avancer
+  useEffect(() => {
+    if (phase !== 'running' || SIMULATION) return;
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+        const res = addFix(gpsRef.current, { lat, lng, accuracy, t: pos.timestamp }, MAX_SPEED_KMH[discipline]);
+        gpsRef.current = res.state;
+        setGpsStatus(res.status);
+        if (res.status === 'weak') return;
+        setGpsPos([lat, lng]);
+        if (res.status === 'ok') trackRef.current.push([lat, lng]);
+        if (res.added > 0) actionsRef.current.advanceMyProgress(res.added / 1000);
+      },
+      () => setGpsStatus('lost'),
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [phase, discipline]);
 
   const handleSprintBoost = () => {
     if (phase !== 'running') return;
@@ -1166,17 +1260,20 @@ export function MissionsView({
     finishedRef.current = false;
     myProgressRef.current = 0;
     cpIdxRef.current = 1;
-    cpTimerRef.current = CP_WINDOW_SEC;
+    gpsRef.current = GPS_START;
+    trackRef.current = [];
+    setGpsPos(null);
+    setGpsStatus('search');
   };
 
-  const handleJoinMission = () => {
+  const startMission = () => {
     resetRunRefs();
     setCountdown(5);
     setElapsedSec(0);
     setMyProgressKm(0);
     setGhostProgressKm(0);
     setCheckpointIdx(1);
-    setCpTimer(CP_WINDOW_SEC);
+    setCpTimer(cpWindowSec);
     setRelayLeg(1);
     setRelayTeammatePct(0);
     setRunners(INITIAL_RUNNERS.map((r) => ({ ...r, progressKm: 0, status: 'pret' })));
@@ -1188,6 +1285,36 @@ export function MissionsView({
     }
   };
 
+  /** En course réelle, la mission ne démarre que si le téléphone donne sa position. */
+  const handleJoinMission = () => {
+    if (SIMULATION) {
+      startMission();
+      return;
+    }
+    if (!navigator.geolocation) {
+      flashNotice('GPS indisponible sur cet appareil');
+      return;
+    }
+    if (locatingRef.current) return;
+    locatingRef.current = true;
+    flashNotice('Recherche de ta position GPS…');
+    navigator.geolocation.getCurrentPosition(
+      () => {
+        locatingRef.current = false;
+        startMission();
+      },
+      (err) => {
+        locatingRef.current = false;
+        flashNotice(
+          err.code === err.PERMISSION_DENIED
+            ? 'Autorise la localisation pour lancer la mission'
+            : 'Position GPS introuvable, réessaie dehors',
+        );
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
+    );
+  };
+
   const handleReset = () => {
     resetRunRefs();
     setPhase('lobby');
@@ -1195,7 +1322,7 @@ export function MissionsView({
     setGhostProgressKm(0);
     setElapsedSec(0);
     setCheckpointIdx(1);
-    setCpTimer(CP_WINDOW_SEC);
+    setCpTimer(cpWindowSec);
     setRelayLeg(1);
     setRelayTeammatePct(0);
     setRunners(INITIAL_RUNNERS.map((r) => ({ ...r, progressKm: 0, status: 'pret' })));
@@ -1217,19 +1344,24 @@ export function MissionsView({
 
   const myPosition = leaderboard.findIndex((r) => r.id === 'me') + 1;
   const progressRatio = Math.min(1, myProgressKm / Math.max(0.1, effectiveDistanceKm));
-  // Panneau « Run Tracker » en verre dépoli pendant la course (métriques simulées en attendant le GPS réel)
+  // Panneau « Run Tracker » : vraies mesures en course ; valeurs d'exemple en version de test
   const liveKcal = Math.round(myProgressKm * (discipline === 'velo' ? 25 : discipline === 'marche' ? 45 : 60));
-  const liveBpm = phase === 'running' ? 138 + Math.round(progressRatio * 28) + ((elapsedSec * 7) % 5) : 0;
-  const liveSpeedKmh = (10.8 + (elapsedSec % 3) * 0.4) * discObj.speedMult;
-  const paceSecPerKm = phase === 'running' ? Math.round(3600 / liveSpeedKmh) : 0;
+  // Aucun capteur cardiaque : la valeur n'existe que dans la simulation
+  const liveBpm = SIMULATION && phase === 'running' ? 138 + Math.round(progressRatio * 28) + ((elapsedSec * 7) % 5) : 0;
+  const liveSpeedKmh = SIMULATION
+    ? (10.8 + (elapsedSec % 3) * 0.4) * discObj.speedMult
+    : elapsedSec > 0
+      ? myProgressKm / (elapsedSec / 3600)
+      : 0;
+  const paceSecPerKm =
+    phase === 'running' && liveSpeedKmh > 0 && (SIMULATION || myProgressKm >= 0.05)
+      ? Math.round(3600 / liveSpeedKmh)
+      : 0;
   const paceLabel = paceSecPerKm
     ? `${Math.floor(paceSecPerKm / 60)}'${String(paceSecPerKm % 60).padStart(2, '0')}"`
     : '—';
 
-  const simulatedSpeed =
-    phase === 'running'
-      ? ((10.8 + (elapsedSec % 3) * 0.4) * discObj.speedMult).toFixed(1)
-      : null;
+  const runSpeed = phase === 'running' ? liveSpeedKmh.toFixed(1) : null;
 
   const ghostDeltaMeters = Math.round((myProgressKm - ghostProgressKm) * 1000);
 
@@ -1285,7 +1417,7 @@ export function MissionsView({
     ? mapNotice
     : phase === 'running'
       ? gameMode === 'survie_checkpoint'
-        ? `Checkpoint #${checkpointIdx}/4 • ${cpTimer}s restantes`
+        ? `Checkpoint #${checkpointIdx}/4 • ${mmss(cpTimer)} restantes`
         : gameMode === 'fantome'
           ? ghostDeltaMeters >= 0
             ? `+${ghostDeltaMeters} m d’avance sur le Fantôme`
@@ -1712,7 +1844,7 @@ export function MissionsView({
                 </div>
                 <div>
                   <div className="text-[12px] font-medium text-mute">Cardio</div>
-                  <div className="num text-[16px] font-bold text-danger">{liveBpm}</div>
+                  <div className="num text-[16px] font-bold text-danger">{liveBpm || '—'}</div>
                 </div>
                 <div>
                   <div className="text-[12px] font-medium text-mute">Allure</div>
@@ -1720,11 +1852,17 @@ export function MissionsView({
                 </div>
               </div>
               <div className="mt-3 flex gap-2">
-                <Button size="md" className="flex-1" onClick={handleSprintBoost}>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Lightning className="h-4 w-4" /> Sprint
+                {SIMULATION ? (
+                  <Button size="md" className="flex-1" onClick={handleSprintBoost}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Lightning className="h-4 w-4" /> Sprint
+                    </span>
+                  </Button>
+                ) : (
+                  <span role="status" className="flex flex-1 items-center justify-center rounded-full bg-white/10 px-3 text-center text-[12px] font-semibold text-fg">
+                    {GPS_LABELS[gpsStatus]}
                   </span>
-                </Button>
+                )}
                 <button
                   type="button"
                   onClick={() => failMission('Abandon en cours de mission.')}
@@ -1809,6 +1947,8 @@ export function MissionsView({
                     fullWidth
                     onClick={() => {
                       say('mission', 'hype', mapOptsRef.current.voice);
+                      startedAtRef.current = Date.now();
+                      cpDeadlineRef.current = startedAtRef.current + cpWindowSec * 1000;
                       setPhase('running');
                     }}
                   >
@@ -1937,10 +2077,10 @@ export function MissionsView({
         <div className="flex items-end justify-between gap-3">
           <div className="flex items-end gap-2">
             <span className="num text-[56px] font-extrabold leading-none text-fg">
-              {simulatedSpeed ?? effectiveDistanceKm}
+              {runSpeed ?? effectiveDistanceKm}
             </span>
             <span className="mb-1.5 text-[14px] font-medium text-mute">
-              {simulatedSpeed ? 'km/h' : 'km'}
+              {runSpeed ? 'km/h' : 'km'}
             </span>
           </div>
           <span
@@ -1987,7 +2127,7 @@ export function MissionsView({
                 >
                   CP{cp}
                   {passed && <Check className="h-3.5 w-3.5" />}
-                  {current && <span className="num">{cpTimer}s</span>}
+                  {current && <span className="num">{mmss(cpTimer)}</span>}
                 </div>
               );
             })}

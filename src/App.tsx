@@ -379,13 +379,24 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  // Une mission Outdoor engagée serait perdue en quittant la carte
+  const missionRunningRef = useRef(false);
+  const handleMissionRunning = useCallback((running: boolean) => {
+    missionRunningRef.current = running;
+  }, []);
+
   const goTab = useCallback(
     (tab: TabId) => {
+      if (missionRunningRef.current && tab !== 'missions') {
+        setQuickOpen(false);
+        showToast('Mission en cours : termine-la ou appuie sur Stop');
+        return;
+      }
       closeAllOverlays();
       setQuickOpen(false);
       setActiveTab(tab);
     },
-    [closeAllOverlays],
+    [closeAllOverlays, showToast],
   );
 
   // Notification de nouveaux trophées (après le toast de l'action, pour ne pas l'écraser)
@@ -1164,6 +1175,7 @@ export default function App() {
                             onMissionComplete={handleMissionComplete}
                             onMissionFail={handleMissionFail}
                             onTerritoryCapture={handleTerritoryCapture}
+                            onRunningChange={handleMissionRunning}
                           />
                         )}
                         {activeTab === 'house' && (
