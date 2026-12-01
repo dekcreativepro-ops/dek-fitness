@@ -17,6 +17,8 @@
 
 ### Nouvelle demande du fondateur (01/12)
 Régénérer en haute qualité les images déformées par l'agrandissement (yeux, formes) avec l'API d'images d'OpenAI, en gardant couleurs, textures et compositions (originaux dans `images-source/`). La clé se met par le fondateur dans `.env.local` (`OPENAI_API_KEY`), **jamais dans git**.
+- **Fait (01/12)** : clé placée et acceptée ; programme `scripts/generate-images.mjs` écrit (`gpt-image-2.5-sunburst`, originale en référence, sortie 1200 × 960 dans `images-source/hd/`, `--apply` copie dans `public/images/3d/` après validation). Cause confirmée : originales de 250 × 199 agrandies par IA locale (commit `2faac2c`).
+- **Bloqué** : OpenAI répond `credit_balance_exhausted` (aucun crédit API sur le compte ; un abonnement ChatGPT ne couvre pas l'API). **Aucune image générée.** Après ajout de crédits par le fondateur : `node scripts/generate-images.mjs coach-melissa exo-squats onboarding-equipe`, montrer les essais, puis `--all`, puis `--apply`.
 
 ### Autre demande du fondateur (01/12) : mode « Rattrapage » (rien n'est construit)
 Nouveau mode Outdoor **en plus** du Relais (qui reste) : un joueur prend de l'avance et court loin devant, puis un chrono démarre et l'autre doit le **rattraper**. N'existe pas encore ; le plus proche est le Duel Fantôme (sans avance de départ). À prévoir : d'abord contre un adversaire simulé, un vrai duel à deux demande un serveur temps réel.
