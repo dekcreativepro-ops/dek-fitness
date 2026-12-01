@@ -23,6 +23,8 @@ export interface DekNavValue {
   closeOverlay: () => void;
   closeAllOverlays: () => void;
   goTab: (tab: TabId) => void;
+  /** Ouvre l'Arène directement sur Défi House ou Gym Buddy. */
+  openArena: (sub: 'house' | 'gym') => void;
 }
 
 const noop = () => undefined;
@@ -38,6 +40,7 @@ export const DekNavContext = createContext<DekNavValue>({
   closeOverlay: noop,
   closeAllOverlays: noop,
   goTab: noop,
+  openArena: noop,
 });
 
 export function useDekNav(): DekNavValue {

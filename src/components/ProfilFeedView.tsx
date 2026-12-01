@@ -3,7 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useDekNav } from '../context/DekNav';
 import { ACHIEVEMENTS, getEarnedAchievementIds } from '../utils/achievements';
 import { CaretRight, Fire, HandsClapping, Lightning, PaintBrush } from './DekIcons';
-import type { FeedPost, FeedReaction, UserAvatarConfig, UserProfile } from '../types/dek';
+import type { FeedPost, FeedReaction, NextStepPlan, UserAvatarConfig, UserProfile } from '../types/dek';
+import { stepStatus, stepTotals } from '../utils/nextStep';
+import { NextStepSheet } from './NextStepSheet';
 import { CARDIO_LABELS, TIER_COLORS } from '../utils/categorization';
 import { FITNESS_GOALS, MUSCLE_LABELS } from '../utils/programsAndNutrition';
 import { XP_PER_LEVEL, formatTimeAgo, getLevelInfo, getRankInfo, levelForXp } from '../utils/progression';
@@ -23,6 +25,7 @@ interface ProfilFeedViewProps {
   feed: FeedPost[];
   onRetakeInitiation: () => void;
   onUpdateAvatar: (avatar: UserAvatarConfig) => void;
+  onSetNextStep: (plan: NextStepPlan | undefined) => void;
   onCreatePost: (content: string, badge: string) => void;
   onReact: (postId: string, key: FeedReaction) => void;
   onLogout: () => void;
@@ -79,11 +82,13 @@ export function ProfilFeedView({
   feed,
   onRetakeInitiation,
   onUpdateAvatar,
+  onSetNextStep,
   onCreatePost,
   onReact,
   onLogout,
 }: ProfilFeedViewProps) {
   const [showAvatarEditor, setShowAvatarEditor] = useState(false);
+  const [showNextStep, setShowNextStep] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [newPostText, setNewPostText] = useState('');
   const [newPostBadge, setNewPostBadge] = useState('DÉFI COMMUNAUTÉ');
@@ -105,6 +110,14 @@ export function ProfilFeedView({
 
   const rankInfo = getRankInfo(user.xp);
   const levelInfo = getLevelInfo(user.xp);
+  const plan = user.nextStep;
+  const planSummary = plan
+    ? {
+        active: `Programme en cours : ${stepTotals(plan).done} sur ${stepTotals(plan).quota}`,
+        done: 'Étape réussie : lance la suivante',
+        expired: 'Délai dépassé : relance une étape',
+      }[stepStatus(plan)]
+    : null;
 
   return (
     <div className="space-y-5 pb-2">
@@ -163,6 +176,10 @@ export function ProfilFeedView({
               : 'Rang maximal atteint'}{' '}
             · Série <span className="num text-fg">{user.streakDays}</span> j
           </div>
+          <Button size="md" fullWidth trailingArrow className="mt-4" onClick={() => setShowNextStep(true)}>
+            Prochaine étape
+          </Button>
+          {planSummary && <div className="mt-2 text-center text-[12px] font-medium text-mute">{planSummary}</div>}
         </div>
       </Card>
 
@@ -505,6 +522,13 @@ export function ProfilFeedView({
       <p className="text-center text-[12px] font-medium text-faint">
         Missions, House et Santé alimentent ce fil.
       </p>
+
+      <NextStepSheet
+        open={showNextStep}
+        onClose={() => setShowNextStep(false)}
+        user={user}
+        onChange={onSetNextStep}
+      />
 
       <BottomSheet open={showAvatarEditor} onClose={() => setShowAvatarEditor(false)} title="Personnaliser mon avatar">
         <div className="space-y-4">

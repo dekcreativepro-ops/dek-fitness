@@ -281,6 +281,21 @@ export interface InitiationResult {
   completedAt: string;
 }
 
+/** Disciplines suivies par le programme « Prochaine étape ». */
+export type StepDiscipline = 'outdoor' | 'seance' | 'house' | 'gym';
+
+/** Délai d'un programme, en jours. */
+export type StepDays = 2 | 7;
+
+export interface NextStepPlan {
+  startedAt: number;
+  /** Heure limite (ms) : les activités faites après ne comptent plus. */
+  deadline: number;
+  days: StepDays;
+  targetLevel: number;
+  items: { id: StepDiscipline; time: string; quota: number; done: number }[];
+}
+
 export interface UserProfile {
   name: string;
   handle: string;
@@ -325,4 +340,6 @@ export interface UserProfile {
   xpLog: Record<string, number>;
   /** Calories estimées brûlées par jour (anneaux d'activité). */
   kcalLog: Record<string, number>;
+  /** Programme « Prochaine étape » en cours ou terminé. */
+  nextStep?: NextStepPlan;
 }

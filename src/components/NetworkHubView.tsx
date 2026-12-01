@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import type { FeedPost, FeedReaction, TabId, UserAvatarConfig, UserProfile } from '../types/dek';
+import type { FeedPost, FeedReaction, NextStepPlan, TabId, UserAvatarConfig, UserProfile } from '../types/dek';
 import { getAdventurePlan } from '../utils/programsAndNutrition';
 import { CoachsView } from './CoachsView';
 import { ProfilFeedView } from './ProfilFeedView';
@@ -22,6 +22,7 @@ interface NetworkHubViewProps {
   onBookSession: (coachName: string) => void;
   onRetakeInitiation: () => void;
   onUpdateAvatar: (avatar: UserAvatarConfig) => void;
+  onSetNextStep: (plan: NextStepPlan | undefined) => void;
   onCreatePost: (content: string, badge: string) => void;
   onReact: (postId: string, key: FeedReaction) => void;
   onNavigateTab: (tab: TabId) => void;
@@ -125,6 +126,7 @@ export function NetworkHubView({
   onBookSession,
   onRetakeInitiation,
   onUpdateAvatar,
+  onSetNextStep,
   onCreatePost,
   onReact,
   onNavigateTab,
@@ -209,6 +211,7 @@ export function NetworkHubView({
           feed={feed}
           onRetakeInitiation={onRetakeInitiation}
           onUpdateAvatar={onUpdateAvatar}
+          onSetNextStep={onSetNextStep}
           onCreatePost={onCreatePost}
           onReact={onReact}
           onLogout={onLogout}

@@ -32,11 +32,13 @@ import type {
   FeedReaction,
   InitiationResult,
   MissionDifficulty,
+  NextStepPlan,
   TabId,
   UserAvatarConfig,
   UserProfile,
 } from './types/dek';
 import { ACHIEVEMENTS, getEarnedAchievementIds } from './utils/achievements';
+import { advanceNextStep, isValidNextStep } from './utils/nextStep';
 import { getTierIndex, TIER_ORDER } from './utils/categorization';
 import { getNutritionPlan } from './utils/programsAndNutrition';
 import {
@@ -152,6 +154,7 @@ function loadSavedUser(): UserProfile {
       workoutsDone: isRecord(parsed.workoutsDone) ? parsed.workoutsDone : {},
       savedWorkouts: Array.isArray(parsed.savedWorkouts) ? parsed.savedWorkouts : [],
       body: isValidBody(parsed.body) ? parsed.body : undefined,
+      nextStep: isValidNextStep(parsed.nextStep) ? parsed.nextStep : undefined,
       bodyAsked: parsed.bodyAsked === true,
       lastActiveDay: typeof parsed.lastActiveDay === 'string' ? parsed.lastActiveDay : '',
       avatar: { ...INITIAL_USER.avatar, ...(parsed.avatar ?? {}) },
@@ -564,6 +567,7 @@ export default function App() {
         disciplineScore: Math.min(100, u.disciplineScore + 1),
         category: promotedTo ?? u.category,
         missionsInCurrentTier: promotedTo ? 0 : nextCount,
+        nextStep: advanceNextStep(u.nextStep, 'outdoor'),
       }),
       { session: true, kcal: distanceKm * 55 },
     );
@@ -630,10 +634,15 @@ export default function App() {
   ) => {
     void claimXp('duel', 1, `duel:${Date.now()}`);
     if (/pompe/i.test(exercise)) void claimXp('pushups', reps, `pushups:${Date.now()}`);
-    commitProgress((u) => ({ ...u, xp: u.xp + xpEarned, houseWins: u.houseWins + 1 }), {
-      session: true,
-      kcal: 60,
-    });
+    commitProgress(
+      (u) => ({
+        ...u,
+        xp: u.xp + xpEarned,
+        houseWins: u.houseWins + 1,
+        nextStep: advanceNextStep(u.nextStep, 'house'),
+      }),
+      { session: true, kcal: 60 },
+    );
     pushFeedPost({
       type: 'house',
       badge: `DÉFI HOUSE • ${modeLabel.toUpperCase()}`,
@@ -650,7 +659,12 @@ export default function App() {
 
   const handleGymDuoComplete = (routineTitle: string, totalSets: number, bonusXp = 0): boolean => {
     const rewarded = commitProgress(
-      (u) => ({ ...u, xp: u.xp + 120 + bonusXp, disciplineScore: Math.min(100, u.disciplineScore + 1) }),
+      (u) => ({
+        ...u,
+        xp: u.xp + 120 + bonusXp,
+        disciplineScore: Math.min(100, u.disciplineScore + 1),
+        nextStep: advanceNextStep(u.nextStep, 'gym'),
+      }),
       { claimKey: `duo:${routineTitle}:${dayKey()}`, session: true },
     );
     if (!rewarded) {
@@ -819,6 +833,11 @@ export default function App() {
     }
   };
 
+  const handleSetNextStep = (nextStep: NextStepPlan | undefined) => {
+    setUser((u) => ({ ...u, nextStep }));
+    if (nextStep) showToast('Programme lancé : à toi de jouer !');
+  };
+
   const handleUpdateAvatar = (avatar: UserAvatarConfig) => {
     setUser((u) => ({ ...u, avatar }));
     showToast('Avatar mis à jour !');
@@ -873,7 +892,12 @@ export default function App() {
       { session: true, kcal: result.kcal },
     );
     const rewarded = commitProgress(
-      (u) => ({ ...u, xp: u.xp + program.xp, disciplineScore: Math.min(100, u.disciplineScore + 1) }),
+      (u) => ({
+        ...u,
+        xp: u.xp + program.xp,
+        disciplineScore: Math.min(100, u.disciplineScore + 1),
+        nextStep: advanceNextStep(u.nextStep, 'seance'),
+      }),
       { claimKey: `workout:${programId}:${dayKey()}` },
     );
     if (rewarded) {
@@ -918,6 +942,10 @@ export default function App() {
     closeOverlay,
     closeAllOverlays,
     goTab,
+    openArena: (sub) => {
+      setArenaNav((prev) => ({ sub, n: prev.n + 1 }));
+      goTab('house');
+    },
   };
 
   const renderOverlay = (entry: OverlayEntry) => {
@@ -1173,6 +1201,7 @@ export default function App() {
                             onBookSession={handleBookSession}
                             onRetakeInitiation={() => setIsRetakingInitiation(true)}
                             onUpdateAvatar={handleUpdateAvatar}
+                            onSetNextStep={handleSetNextStep}
                             onCreatePost={handleCreatePost}
                             onReact={handleReact}
                             onNavigateTab={(t) => setActiveTab(t)}
