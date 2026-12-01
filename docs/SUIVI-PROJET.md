@@ -18,6 +18,9 @@
 ### Nouvelle demande du fondateur (01/12)
 Régénérer en haute qualité les images déformées par l'agrandissement (yeux, formes) avec l'API d'images d'OpenAI, en gardant couleurs, textures et compositions (originaux dans `images-source/`). La clé se met par le fondateur dans `.env.local` (`OPENAI_API_KEY`), **jamais dans git**.
 
+### Autre demande du fondateur (01/12) : mode « Rattrapage » (rien n'est construit)
+Nouveau mode Outdoor **en plus** du Relais (qui reste) : un joueur prend de l'avance et court loin devant, puis un chrono démarre et l'autre doit le **rattraper**. N'existe pas encore ; le plus proche est le Duel Fantôme (sans avance de départ). À prévoir : d'abord contre un adversaire simulé, un vrai duel à deux demande un serveur temps réel.
+
 ### Avant l'anti-triche
 **Fait**
 - **Niveaux dans le Profil** : 100 XP = 1 niveau (`XP_PER_LEVEL` dans `src/utils/progression.ts`), niveau 0 sous 100 XP ; le prochain rang de saison est exprimé en niveau.
