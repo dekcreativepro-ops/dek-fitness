@@ -1,6 +1,19 @@
 # Suivi du projet DEK FITNESS : où on en est (à lire en premier)
 
-> **Pour une IA qui reprend le projet** (autre session ou autre compte Claude) : lis ce fichier, puis `AI_HANDOFF.md` (règles techniques du code) et `docs/ECONOMIE-DEK.md` (modèle de prix). Parle **français** avec l'utilisateur. Dernière mise à jour : **28/11/2026**. Branche de travail : **`design/refonte-studio`** (dépôt `dekcreativepro-ops/dek-fitness`).
+> **Pour une IA qui reprend le projet** (autre session ou autre compte Claude) : lis ce fichier, puis `AI_HANDOFF.md` (règles techniques du code) et `docs/ECONOMIE-DEK.md` (modèle de prix). Parle **français** avec l'utilisateur. Dernière mise à jour : **01/12/2026**. Branche de travail : **`design/refonte-studio`** (dépôt `dekcreativepro-ops/dek-fitness`). Rituel de début et de passation : voir [`CLAUDE.md`](../CLAUDE.md).
+
+## 0. Dernière passation (30/11 et 01/12/2026)
+**Fait**
+- **Niveaux dans le Profil** : 100 XP = 1 niveau (`XP_PER_LEVEL` dans `src/utils/progression.ts`), niveau 0 sous 100 XP ; le prochain rang de saison est exprimé en niveau.
+- **Bouton « Prochaine étape »** (Profil) : délai 2 jours ou 1 semaine, disciplines au choix avec une heure chacune, « Let's go », quotas et suivi. Fichiers : `src/utils/nextStep.ts`, `src/components/NextStepSheet.tsx`. Disciplines suivies : Outdoor, séances guidées, Défi House, Gym Buddy (pas Terrains & Santé, Raids, Nutrition). Quotas (2 jours : 1 chacune ; 1 semaine : 3 / 3 / 2 / 2 ; au moins 2 si une seule discipline) et heures par défaut : **choisis par l'IA, à valider**. Les heures sont affichées, **aucun rappel n'est envoyé**.
+- Revue du projet et lecture de la discussion de la première session ; mise en place de ce relais (`CLAUDE.md`, `AGENTS.md`).
+
+**Vérifié** : `npm run build`, `npm run lint`, `npm run pay-test` ; aperçu navigateur des niveaux et de « Prochaine étape », avec une séance Gym Buddy comptée de bout en bout.
+**Non vérifié** : suivi d'une vraie activité Outdoor, Défi House ou séance guidée dans « Prochaine étape » ; téléphone ; APK **non recompilés** (ceux du 28/11 n'ont ni les niveaux ni « Prochaine étape ») ; tous les écrans n'ont pas été revus à l'œil.
+
+**Prochaine étape proposée par l'IA (pas encore validée par le fondateur)** : empêcher de gagner des XP sans effort (§3 quater, points 1 à 3) avant d'ajouter des fonctions.
+
+**Décisions à prendre** : seuil des niveaux (une activité rapporte souvent plus de 100 XP, donc plusieurs niveaux d'un coup ; l'IA conseille 500 XP = 1 niveau) ; quotas et heures de « Prochaine étape ».
 
 ## 1. Le produit en une phrase
 Application mobile de sport social (Cameroun, FCFA) : séances guidées, Outdoor (carte 3D, pistes, zones), Défi House (duels caméra IA), Gym Buddy, Terrains & Santé (matchs et tournois par discipline), coach IA, réseau social. React 19 + Vite + Tailwind + MapLibre, empaquetée en APK avec Capacitor. Le fondateur (pas développeur) pilote en français et valide chaque étape par « Oui, pousse ».
@@ -45,8 +58,8 @@ Le fondateur a installé l'APK de test sur son téléphone. Ses remarques, dans 
 5. **« Bio Live »** (probablement **« Match live »** de Terrains & Santé) : à **verrouiller derrière Premium**. À confirmer le nom exact avant de coder.
 6. **Street workout / sport de rue en groupe** : « pas bien développé ». Le fondateur veut : un groupe de personnes se retrouve **dans la rue** et fait du sport ensemble. À construire : créer / rejoindre un groupe de rue, point de rendez-vous sur la carte, séance collective, progression et classement du groupe. (Les disciplines « Street » existent déjà dans Terrains & Santé, mais pas cette fonction de groupe.)
 
-## 3 ter. Retours du fondateur, suite (28/11/2026) : à construire plus tard
-Le fondateur a confirmé que le **rendu Street / week-end** convient. Nouvelles demandes, **rien n'est construit** :
+## 3 ter. Retours du fondateur, suite (28/11/2026)
+Le fondateur a confirmé que le **rendu Street / week-end** convient. Demandes ci-dessous : **seuls les points 4 et 5 sont construits** (voir §0), le reste est à faire.
 
 1. **Images : très mauvaise impression sur téléphone** (« elles font peur »). Les originaux sont beaux, c'est l'**agrandissement par IA d'images trop petites** qui les abîme. Priorité haute : redemander / regénérer les images en haute résolution (1024 px ou plus) et **ne plus agrandir des sources minuscules** ; en attendant, mieux vaut un visuel net plus petit qu'un agrandissement flou. Lister les images concernées après un test sur téléphone.
 2. **« Scan d'événements »** : un bouton qui **scanne tous les événements** (tournois, matchs, séances collectives, défis, sorties de rue, pas seulement les terrains) **programmés ou en cours**, et propose un **programme complet avec les horaires**. L'utilisateur qui n'a pas le temps de chercher voit ce qui lui plaît et **s'y inscrit à l'heure voulue**.
@@ -56,6 +69,17 @@ Le fondateur a confirmé que le **rendu Street / week-end** convient. Nouvelles 
 
 **Ordre conseillé** (après la bêta de paiement) : images nettes → niveaux dans le Profil (simple) → « Prochaine étape » → réorganisation Réseau → scan d'événements (demande un serveur d'événements) → défis en attente → groupes de rue.
 
+## 3 quater. Problèmes relevés à la revue du 01/12/2026 (non corrigés, constatés dans le code)
+1. **Outdoor** : la progression est **simulée** (`MissionsView.tsx`, avance automatique, pas de suivi GPS) ; une mission se termine en une douzaine de secondes sans bouger.
+2. **Survie Checkpoint** : avec `CP_WINDOW_SEC = 11` et l'avance automatique, d'après le calcul on ne peut pas être éliminé.
+3. **Défi House** : le bouton « +1 rep » (et la touche Espace) compte des répétitions sans caméra. Les points 1 à 3 donnent des XP, alimentent la remise côté serveur (`claimXp`), les niveaux et « Prochaine étape ». Piste : bouton réservé à la version de test, vrai GPS pour l'Outdoor.
+4. **Compte serveur** : `logoutAccount()` n'est appelé par aucun écran ; la déconnexion de l'app n'efface ni le compte ni l'abonnement enregistrés sur le téléphone.
+5. **Écran Premium** : le texte « Toujours gratuit : … les séances guidées » est faux (3 séances après l'essai).
+6. **`docs/ABONNEMENT.md`** : prix (2 500) et liste des fonctions payantes périmés ; le code applique 5 000 FCFA.
+7. **Serveur** : avec seulement `CHARIOW_PRODUCT_ID`, le même produit sert pour tous les prix (le client pourrait payer sans la remise affichée) ; `server/Dockerfile` (non testé) lance le serveur avec l'utilisateur `node` sans donner de droits sur `/data`, l'écriture risque d'échouer.
+8. **Dépôt public** : vidéos d'exercices d'origine tierce (§4) et ancienne archive `dek-fitness-project.zip` à retirer ou à faire autoriser.
+9. **`scripts/build-apks.ps1`** pointe en dur vers `C:\dekapp` (ancien dossier, §5) : lancé tel quel, il compile **l'ancien code**.
+
 ## 4. Pièges et règles à connaître
 - **Droit** : pas de retrait d'argent des XP, pas de pari (licence LONACAM), pas de séquestre : abandonné volontairement. Un concours avec prix en argent demande un juriste. Sur Google Play / App Store, l'abonnement doit passer par leur paiement intégré ; l'APK direct permet le Mobile Money.
 - **Droit d'auteur** : les 10 vidéos d'exercices (`public/videos/exo/`) viennent d'une autre application (cartes « YOU CAN / App Store » retirées, mais « DEMIC » visible sur des vêtements). **À remplacer ou à faire autoriser avant toute publication.**
@@ -64,7 +88,8 @@ Le fondateur a confirmé que le **rendu Street / week-end** convient. Nouvelles 
 - Le projet est sensible au `position: fixed` (voir `AI_HANDOFF.md`).
 
 ## 5. Environnement du PC du fondateur (Windows)
-- **Dossier du projet** (court, nécessaire à Gradle) : `C:\dekapp` (raccourci vers le vrai dossier de la session). Java 21 et Android SDK : `C:\dektools` (raccourci vers `C:\Users\DEK Creative Pro\dek-tools`, **le chemin avec espaces casse `sdkmanager`**). FFmpeg est installé (winget).
+- **Dossier de travail à utiliser** : `Documents\Gemini\dek-fitness` (permanent).
+- **Ancien dossier** : `C:\dekapp` est un raccourci vers le dossier temporaire de la première session (il disparaît si elle est supprimée). Au 01/12, `.env.local` (clé Chariow) et `releases\` (APK du 28/11) s'y trouvaient encore : à copier ailleurs par le fondateur. La compilation Android depuis le dossier permanent (chemin avec espaces) **n'a pas été essayée** ; un chemin court sans espaces peut être nécessaire pour Gradle. Java 21 et Android SDK : `C:\dektools` (raccourci vers `C:\Users\DEK Creative Pro\dek-tools`, **le chemin avec espaces casse `sdkmanager`**). FFmpeg est installé (winget).
 - **Compiler l'APK** : `$env:JAVA_HOME='C:\dektools\jdk21'; $env:ANDROID_HOME='C:\dektools\android-sdk'; cd C:\dekapp; npm run cap:sync; cd android; .\gradlew.bat assembleDebug` — à lancer **dans le terminal de l'utilisateur** (l'outil Bash en bac à sable bloque le réseau local de Java : « Unable to establish loopback connection »). Première compilation : environ 12 minutes. Résultat : `android\app\build\outputs\apk\debug\app-debug.apk`.
 - **GitHub** : le push se fait **depuis le terminal de l'utilisateur** (compte `dekcreativepro-ops`) ; l'outil Bash de l'IA utilise un autre compte (erreur 403). **Le réseau IPv6 du PC bloque git** ; contournement : `git -c http.curloptResolve=github.com:443:140.82.112.3 push origin design/refonte-studio`. Le jeton a maintenant le droit « workflow » (les fichiers `.github/workflows/build-android.yml` et `build-ios.yml` sont poussés, **leur exécution sur GitHub n'a jamais été vérifiée**).
 - **Commits** : `git -c user.name="DEK Creative Pro" -c user.email="dek.creative.pro@users.noreply.github.com" commit ...` avec la ligne `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
@@ -75,4 +100,6 @@ Le fondateur a confirmé que le **rendu Street / week-end** convient. Nouvelles 
 10 vidéos du fondateur (compilations 3D de plusieurs exercices chacune) encodées dans `public/videos/exo/*.mp4` + affiche `.jpg`, branchées via `video` / `variants` dans `src/data/workoutsData.ts`, affichées par `src/components/workouts/ExerciseMedia.tsx` (fiche : cadre 4:5 avec fond flouté ; lecteur : plein cadre). 4 séances ont été ajoutées pour les utiliser. Pas découpées par exercice (il faudrait des repères de temps).
 
 ## 7. Préférences du fondateur (à respecter)
-Réponses en français, courtes et concrètes ; il aime qu'on **fasse** plutôt qu'on demande (« fais-le toi-même ») ; il a rejeté : la voix robotique, la silhouette musculaire en blocs, les pièces de médaille qui bougent (seule la double flèche bouge), les photos sur les cartes (images 3D à la place). Il veut garder le contrôle du prix, des paliers et des bonus. Il consomme beaucoup de jetons : éviter les tests longs inutiles.
+Réponses en français, courtes et concrètes ; il aime qu'on **fasse** plutôt qu'on demande (« fais-le toi-même ») ; il a rejeté : la voix robotique, la silhouette musculaire en blocs, les pièces de médaille qui bougent (seule la double flèche bouge), les photos sur les cartes (images 3D à la place). Il veut garder le contrôle du prix, des paliers et des bonus. Il consomme beaucoup de jetons : éviter les tests longs inutiles (il a demandé le modèle Sonnet, sans mode d'effort « extra »).
+
+**Design** (demandes de la première session) : un rendu de vrai designer, type Figma, proche des modèles envoyés ; **aucun emoji** ; icônes en trait là où elles servent, un peu d'animation ; verre et reflets seulement sur les éléments importants, le reflet ne se rejoue pas en boucle ; photos réservées aux bannières, harmonisées, **sans doublon**, couleurs naturelles avec léger dégradé vert ; **pas de fond blanc**.
